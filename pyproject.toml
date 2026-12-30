@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "swing-drone"
+description = "One tested core for drones and mobile robots: missions, safety, tracking, AI planning and simulation."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Siddartha Reddy Munugala" }]
+keywords = ["robotics", "drone", "mobile-robot", "autonomy", "ardupilot", "mavlink"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering",
+  "Typing :: Typed",
+]
+dependencies = []
+dynamic = ["version"]
+
+[project.optional-dependencies]
+mavlink = ["pymavlink>=2.4.41"]
+dev = ["mypy>=1.11", "pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+swing = "swing.cli:main"
+
+[project.urls]
+Source = "https://github.com/redsid5/swing"
+
+[tool.hatch.version]
+path = "src/swing/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/swing"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM"]
+ignore = ["S101", "S311", "S110", "SIM105", "SIM115", "ASYNC109", "ASYNC110", "ASYNC240", "RUF001"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = "pymavlink.*"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Swing replay</title>
+<meta name="description" content="Replay of a Swing robot run: map, height, battery and every decision it made.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light; --soft: #666; --line: #d8d8d8; --alert: #d4351c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: #000; font: 15px/1.45 "DM Sans", system-ui, sans-serif; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; min-height: 100vh; grid-template-rows: 1fr auto; }
+  #map { position: relative; min-height: 420px; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  aside { border-left: 1px solid #000; padding: 24px 20px; display: flex; flex-direction: column; max-height: 100vh; }
+  h1 { font-size: 20px; line-height: 1.25; margin: 0; }
+  p { margin: 0; } .soft { color: var(--soft); }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 400; color: var(--soft); font-size: 13px; }
+  th, td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }
+  ol { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; font-size: 14px; }
+  li { padding: 6px 0; display: flex; gap: 10px; }
+  li span { color: var(--soft); flex: none; width: 40px; font-variant-numeric: tabular-nums; }
+  li.alarm { color: var(--alert); font-weight: 600; }
+  footer { grid-column: 1 / -1; border-top: 1px solid #000; padding: 12px 20px; display: flex; gap: 16px; align-items: center; }
+  button { font: inherit; min-height: 44px; min-width: 84px; background: #000; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #333; } input { flex: 1; accent-color: #000; min-width: 0; height: 44px; }
+  :focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+  output { font-variant-numeric: tabular-nums; width: 100px; text-align: right; }
+  @media (max-width: 720px) { main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    aside { border: 0; border-top: 1px solid #000; max-height: none; order: 3; } footer { order: 2; } ol { max-height: 300px; } }
+</style>
+</head>
+<body>
+<main>
+  <section id="map"><canvas role="img" aria-label="Map of the flight"></canvas></section>
+  <aside><h1></h1><p class="soft"></p>
+    <table><thead><tr><th>Robot</th><th>Height</th><th>Battery</th></tr></thead><tbody></tbody></table><ol></ol></aside>
+  <footer><button>Play</button><input type="range" min="0" step="0.1" aria-label="Time in the flight"><output></output></footer>
+</main>
+<script>
+{
+const flights = /*DATA*/null;
+const $ = s => document.querySelector(s), canvas = $('canvas'), c = canvas.getContext('2d'), slider = $('input');
+const DASH = [[], [7, 5], [2, 4], [12, 4, 2, 4]];
+const starts = flights.map(f => f[0]), t0 = Math.min(...flights.map(f => f[0].at)), t1 = Math.max(...flights.map(f => f.at(-1).at));
+const names = [...new Set(starts.map(s => s.name))], tracks = flights.map(f => f.filter(e => e.kind === 'track'));
+const zones = flights.flatMap(f => [...f[0].keep_out.map(shape => ({ at: t0, shape })), ...f.filter(e => e.kind === 'zone').map(e => ({ at: e.at, shape: e.corners }))]), fence = starts[0].fence;
+const k = Math.cos(fence[0][0] * Math.PI / 180), all = [...fence, ...starts.map(s => s.home)];
+const box = [Math.min(...all.map(p => p[1] * k)), Math.max(...all.map(p => p[1] * k)), Math.min(...all.map(p => p[0])), Math.max(...all.map(p => p[0]))];
+const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+let now = t1 - t0, playing = false, last = 0;
+
+$('h1').textContent = starts[0].job[0].toUpperCase() + starts[0].job.slice(1).replaceAll('_', ' ');
+$('aside p').textContent = names.length > 1 ? names.length + ' robots sharing one job' : starts[0].name + ', planned by ' + starts[0].plan;
+slider.max = t1 - t0;
+const log = flights.flatMap(f => f.filter(e => ['note', 'alarm', 'end'].includes(e.kind)).map(e => ({ at: e.at - t0, kind: e.kind,
+  text: (names.length > 1 ? f[0].name + ': ' : '') + (e.kind === 'note' ? e.text : e.kind === 'alarm' ? e.action + ', ' + e.reason : e.outcome + ', ' + e.visited + ' stops') }))).sort((a, b) => a.at - b.at);
+for (const e of log) {
+  const li = document.createElement('li'), time = document.createElement('span'), text = document.createElement('div');
+  li.className = e.kind; time.textContent = clock(e.at); text.textContent = e.text; li.append(time, text); $('ol').append(li);
+}
+
+function draw() {
+  const w = canvas.clientWidth, h = canvas.clientHeight, d = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * d) || canvas.height !== Math.round(h * d)) { canvas.width = Math.round(w * d); canvas.height = Math.round(h * d); }
+  c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h);
+  const scale = Math.min((w - 56) / (box[1] - box[0]), (h - 56) / (box[3] - box[2]));
+  const xy = p => [w / 2 + (p[1] * k - (box[0] + box[1]) / 2) * scale, h / 2 - (p[0] - (box[2] + box[3]) / 2) * scale];
+  const shape = pts => { c.beginPath(); pts.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...xy(p))); c.closePath(); };
+  c.lineWidth = 1.5; c.strokeStyle = '#000'; c.setLineDash([]); shape(fence); c.stroke();
+  for (const { at, shape: z } of zones) { // hatched
+    if (at > t0 + now) continue;
+    c.save(); shape(z); c.stroke(); c.clip(); c.lineWidth = 1; c.beginPath();
+    const q = z.map(xy), a = Math.min(...q.map(p => p[0])), b = Math.max(...q.map(p => p[0])), t = Math.min(...q.map(p => p[1])), u = Math.max(...q.map(p => p[1]));
+    for (let x = a - (u - t); x < b; x += 6) { c.moveTo(x, u); c.lineTo(x + u - t, t); }
+    c.stroke(); c.restore();
+  }
+  const rows = {};
+  flights.forEach((f, i) => {
+    const who = names.indexOf(f[0].name), at = t0 + now, seen = tracks[i].filter(p => p.at <= at);
+    const [hx, hy] = xy(f[0].home); c.setLineDash([]); c.lineWidth = 1.5; c.strokeStyle = '#000'; c.strokeRect(hx - 6, hy - 6, 12, 12);
+    if (!seen.length) return;
+    c.fillStyle = '#000';
+    for (const v of f) if (v.kind === 'visit' && v.at <= at) { const [x, y] = xy([v.lat, v.lon]); c.beginPath(); c.arc(x, y, 2.5, 0, 7); c.fill(); }
+    c.setLineDash(DASH[who % 4]); c.lineWidth = 1.5; c.beginPath();
+    seen.forEach((p, j) => c[j ? 'lineTo' : 'moveTo'](...xy([p.lat, p.lon]))); c.stroke(); c.setLineDash([]);
+    const p = seen.at(-1), next = tracks[i][seen.length], mix = next ? (at - p.at) / (next.at - p.at) : 0;
+    const [x, y] = xy(next ? [p.lat + (next.lat - p.lat) * mix, p.lon + (next.lon - p.lon) * mix] : [p.lat, p.lon]);
+    const bad = f.some(e => e.kind === 'alarm' && e.at <= at);
+    c.fillStyle = bad ? '#d4351c' : '#000'; c.beginPath(); c.arc(x, y, 8, 0, 7); c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 4, 0, 7); c.stroke();
+    if (names.length > 1) { c.font = '600 13px system-ui'; c.lineWidth = 4; const ty = y + 5 - who * 16; c.strokeText(f[0].name, x + 13, ty); c.fillText(f[0].name, x + 13, ty); }
+    rows[f[0].name] = [p.alt.toFixed(0) + ' m', Math.round(p.battery * 100) + '%'];
+  });
+  $('tbody').replaceChildren(...names.map(n => { const tr = document.createElement('tr');
+    for (const v of [n, ...(rows[n] || ['', ''])]) { const td = document.createElement('td'); td.textContent = v; tr.append(td); } return tr; }));
+  [...$('ol').children].forEach((li, i) => { li.style.opacity = log[i].at <= now ? 1 : .25; });
+  slider.value = now; $('output').textContent = clock(now) + ' / ' + clock(t1 - t0);
+}
+function tick(t) {
+  if (!playing) return;
+  now = Math.min(t1 - t0, now + (t - last) / 1000 * Math.max(4, (t1 - t0) / 40)); last = t; draw();
+  if (now >= t1 - t0) stop(); else requestAnimationFrame(tick);
+}
+function stop() { playing = false; $('button').textContent = 'Play'; }
+$('button').onclick = () => {
+  if (playing) return stop();
+  if (now >= t1 - t0) now = 0;
+  playing = true; last = performance.now(); $('button').textContent = 'Pause'; requestAnimationFrame(tick);
+};
+slider.oninput = () => { stop(); now = +slider.value; draw(); };
+const sizes = new ResizeObserver(draw); sizes.observe($('#map'));
+draw();
+}
+</script>
+</body>
+</html>
