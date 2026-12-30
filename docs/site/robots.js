@@ -22,7 +22,8 @@ export class Stage {
     this.camera = camera;
     this.scene = new T.Scene();
     this.renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.slow = 0;
     const room = new T.PMREMGenerator(this.renderer);
     this.scene.environment = room.fromScene(new T.RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.75;
@@ -71,6 +72,17 @@ export class Stage {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** On a computer that can't keep up, trade a little sharpness for smooth motion. */
+  pace(ms) {
+    if (ms > 200) return; // coming back from another tab, not a slow frame
+    this.slow = clamp(this.slow + (ms > 22 ? 1 : -1), 0, 40);
+    const ratio = this.renderer.getPixelRatio();
+    if (this.slow < 40 || ratio <= 0.8) return;
+    this.slow = 0;
+    this.renderer.setPixelRatio(Math.max(0.8, ratio * 0.8));
+    this.resize();
+  }
+
   wake() {
     if (this.running || !this.visible || !this.update) return;
     if (motion.halted()) return this.draw(0);
@@ -79,6 +91,7 @@ export class Stage {
     const tick = (now) => {
       if (!this.visible || motion.halted()) { this.running = false; return; }
       this.draw(clamp((now - last) / 1000, 0, 0.05)); // the first frame can be stamped before `last`
+      this.pace(now - last);
       last = now;
       requestAnimationFrame(tick);
     };
@@ -88,7 +101,12 @@ export class Stage {
 
 async function part(stage, name) {
   const model = (await load(name)).clone(true);
-  model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    const { color, roughness, metalness } = o.material; // the plain material is much cheaper to draw
+    if (o.material.isMeshPhysicalMaterial) o.material = new T.MeshStandardMaterial({ color, roughness, metalness });
+  });
   stage.scene.add(model);
   return model;
 }
@@ -124,14 +142,14 @@ class Arm {
 
 /**
  * The hero. The arm lifts parts off the SWING lettering and puts them back. The letters are
- * SVG and the arm is 3D, so targets are turned from screen points into points on the arm's plane.
+ * flat and the arm is 3D, so targets are turned from screen points into points on the arm's plane.
  */
-export async function hero(canvas, svg) {
+export async function hero(canvas, letters) {
   const BASE = 337; // the arm stands behind the G
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 60);
   const stage = new Stage(canvas, camera);
   const arm = new Arm(await part(stage, 'arm'));
-  const section = canvas.parentElement;
+  const frame = canvas.parentElement;
   const ray = new T.Raycaster(), plane = new T.Plane(new T.Vector3(0, 0, 1), 0), hit = new T.Vector3();
   camera.position.set(-4, 3.2, 14);
   camera.lookAt(0, 0, 0);
@@ -142,7 +160,7 @@ export async function hero(canvas, svg) {
     return ray.ray.intersectPlane(plane, hit);
   };
   stage.onresize = (w, h) => {
-    const s = section.getBoundingClientRect(), r = svg.getBoundingClientRect();
+    const s = frame.getBoundingClientRect(), r = letters.getBoundingClientRect();
     box = { x: r.left - s.left, y: r.top - s.top, k: r.width / 346 };
     const unit = r.width / 1360 * 300;
     Object.assign(camera, { left: -w / 2 / unit, right: w / 2 / unit, top: h / 2 / unit, bottom: -h / 2 / unit });
@@ -154,7 +172,7 @@ export async function hero(canvas, svg) {
 
   // Where the hand holds each part, in the lettering's own units
   const parts = { i: [192, 0], n: [244, 0], w: [159, 0] };
-  for (const [name, at] of Object.entries(parts)) at.el = svg.querySelector(`[data-part="${name}"]`);
+  for (const [name, at] of Object.entries(parts)) at.el = letters.querySelector(`[data-part="${name}"]`);
   const DEPTH = 13;
   // The hand has to stay within reach of the shoulder (all in lettering units)
   const within = (x, y) => {
@@ -164,8 +182,8 @@ export async function hero(canvas, svg) {
   const tip = { x: 214, y: -40, a: -1.75, vx: 0, vy: 0, va: 0 };
   let held = null, step = 0, wait = 0, pointer = null, seen = -1e9, clock = 0;
 
-  section.addEventListener('pointermove', (e) => {
-    const s = section.getBoundingClientRect();
+  frame.closest('header').addEventListener('pointermove', (e) => {
+    const s = frame.getBoundingClientRect();
     pointer = [(e.clientX - s.left - box.x) / box.k, (e.clientY - s.top - box.y) / box.k];
     if (pointer[0] > 140 && pointer[1] < 30) seen = clock;
   });
@@ -194,9 +212,9 @@ export async function hero(canvas, svg) {
   };
   const place = (name) => {
     const p = parts[name], on = held === name;
-    p.el.setAttribute('transform', on
-      ? `translate(${(tip.x - p[0]).toFixed(2)} ${(tip.y - DEPTH - p[1]).toFixed(2)}) rotate(${(-(tip.a + Math.PI / 2) * 57.3).toFixed(2)} ${p[0]} ${p[1] + DEPTH})`
-      : '');
+    p.el.style.transform = on
+      ? `translate(${(tip.x - p[0]) * box.k}px, ${(tip.y - DEPTH - p[1]) * box.k}px) rotate(${-tip.a - Math.PI / 2}rad)`
+      : '';
   };
 
   stage.start((dt) => {
