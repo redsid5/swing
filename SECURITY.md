@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Use **Security > Report a vulnerability** on GitHub. Please don't open a public issue.
+Use **Security > Report a vulnerability** on GitHub. If that button isn't there, open an issue that asks for a private contact, and leave the details out.
 
 ## What Swing protects
 
