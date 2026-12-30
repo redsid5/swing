@@ -18,8 +18,9 @@ from swing.errors import ConfigError
 from swing.geo import inside
 
 
+@pytest.mark.parametrize("silence", [12, 45])
 @pytest.mark.parametrize("seconds", range(60, 200, 20))
-def test_a_radio_that_drops_out_does_not_send_it_through_a_zone(seconds: int, bench: Bench) -> None:
+def test_a_radio_that_drops_out_does_not_send_it_through_a_zone(seconds: int, silence: int, bench: Bench) -> None:
     wall = box(-40, 30, 40, 40)
     drone = bench.drone(parse(mission(keep_out=[wall], area=box(-40, 50, 40, 110))))
     crossed = []
@@ -31,7 +32,7 @@ def test_a_radio_that_drops_out_does_not_send_it_through_a_zone(seconds: int, be
 
     def drop_out() -> None:
         bench.sim.faults.ignore_commands = True
-        asyncio.get_running_loop().call_later(12, setattr, bench.sim.faults, "ignore_commands", False)
+        asyncio.get_running_loop().call_later(silence, setattr, bench.sim.faults, "ignore_commands", False)
 
     during(drone, seconds, drop_out)
     assert crossed and not any(crossed) and not bench.sim._armed
@@ -104,3 +105,23 @@ def test_errors_say_what_to_do(
 def test_a_misspelled_limit_gets_a_suggestion() -> None:
     with pytest.raises(ConfigError, match="Did you mean ceiling"):
         parse(mission(limits={"celing": 30}))
+
+
+def test_a_log_that_cannot_be_written_stops_it_before_it_moves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("runs").write_text("not a folder")
+    with pytest.raises(ConfigError, match="cannot write the log runs"):
+        swing.run(parse(mission()))
+
+
+def test_files_from_windows_notepad_open(tmp_path: Path) -> None:
+    main(["new", str(tmp_path / "bird")])
+    path = tmp_path / "bird" / "swing.toml"
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes().replace(b"\n", b"\r\n"))
+    assert main(["check", str(path)]) == main(["upgrade", str(path)]) == main(["check", str(path)]) == 0
+
+
+def test_everything_swing_offers_exists_and_is_explained() -> None:
+    for name in swing.__all__:
+        text = getattr(swing, name).__doc__ or ""
+        assert text and not text.startswith(f"{name}("), f"{name} has no docstring"

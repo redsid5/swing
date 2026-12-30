@@ -55,6 +55,8 @@ class Pad:
 
 @dataclass(frozen=True, slots=True)
 class Config:
+    """A checked mission: what the robot is for, where it may go, and its limits."""
+
     name: str
     job: Job
     home: Position
@@ -88,11 +90,12 @@ class Config:
 
 
 def load(path: str | Path) -> Config:
+    """Read and check a mission file. Raises `ConfigError` with the reason if anything is wrong."""
     path = Path(path)
     try:
         if path.stat().st_size > 1_000_000:
             raise ConfigError(f"{path} is too large")
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError as e:
         raise ConfigError(f"there is no {path}. To start a project: swing new my-robot") from e
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:

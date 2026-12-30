@@ -37,6 +37,8 @@ SLOWEST_BURN, FASTEST_BURN = 1 / 43_200, 1 / 180
 
 @dataclass(frozen=True, slots=True)
 class FleetReport:
+    """How a fleet did: one report for each run, and the stops nobody reached."""
+
     runs: tuple[Report, ...]
     remaining: tuple[Waypoint, ...]
 

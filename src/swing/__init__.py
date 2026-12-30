@@ -44,9 +44,9 @@ __all__ = [
     "Robot",
     "SwingError",
     "Telemetry",
-    "fly",
     "load",
     "register",
+    "run",
 ]  # fmt: skip
 
 

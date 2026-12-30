@@ -66,6 +66,6 @@ register(Job(
 - Routes are straight lines between waypoints. There is no local planner and no moving-obstacle prediction.
 - `robot.avoid` changes the route. It is not an emergency stop.
 - ArduPilot copters only report wind when it is set up to estimate it. If the reported wind is exactly zero, Swing notes that in the log and the wind limit does nothing.
-- If contact with a vehicle is lost, or it refuses commands for 30 seconds, its own return takes over. That flies straight home and doesn't know about your no-go zones. Set the vehicle's fence and failsafes too.
+- If contact with a vehicle is lost, its own return takes over. That flies straight home and doesn't know about your no-go zones. If it can still be reached but refuses commands for 30 seconds, Swing only lets it do that when the straight line is clear. Otherwise it comes down where it is. Set the vehicle's fence and failsafes too.
 - A fleet drone that has to land at once comes straight down through the heights below it.
 - One process drives one fleet. Losing that process means relying on each vehicle's own failsafes.

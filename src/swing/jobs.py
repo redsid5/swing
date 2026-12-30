@@ -28,6 +28,8 @@ class Need:
 
 @dataclass(frozen=True, slots=True)
 class Job:
+    """A kind of work: what it needs, how it moves, and what is still up to you."""
+
     name: str
     summary: str
     needs: tuple[Need, ...]

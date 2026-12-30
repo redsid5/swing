@@ -314,7 +314,7 @@ def _upgrade(args: argparse.Namespace) -> None:
     if load(args.mission).level == 2:
         print("Already on 2.0.")
         return
-    text = args.mission.read_text(encoding="utf-8")
+    text = args.mission.read_text(encoding="utf-8-sig")
     if re.search(r"(?m)^level\s*=", text):
         text = re.sub(r"(?m)^level\s*=.*$", "level = 2", text, count=1)
     else:

@@ -109,7 +109,7 @@ class Robot:
         self._planner = planner or PatternPlanner()
         self._gate = gate
         self._pool = pool
-        self._log_path = Path(log) if log else _new_log(config.name)
+        self._log_path = Path(log) if log else None
         self._log_key = log_key
         self._log: Recorder | None = None
         self._extras: list[tuple[float, Callable[[Telemetry], Any]]] = []
@@ -245,7 +245,7 @@ class Robot:
             pool = self._pool or Pool(plan.waypoints)
             if problems := self.preflight(pool):
                 raise PreflightError(problems)
-            with Recorder(self._log_path, self._log_key) as self._log:
+            with _open_log(self._log_path, self.config.name, self._log_key) as self._log:
                 return await self._fly(plan, pool)
         finally:
             self._log = self._loop = None
@@ -307,7 +307,7 @@ class Robot:
             battery_used=battery - self.driver.telemetry().battery,
             swings=tuple(self.rig.swings),
             plan=plan.source,
-            log=self._log_path,
+            log=self._log.path if self._log else Path(),
         )
         self._record("end", outcome=outcome, reason=report.reason, visited=report.visited)
         return report
@@ -461,6 +461,8 @@ class Robot:
                 # keep_out zones, so a vehicle that is slow to answer gets more chances first.
                 if self._now() > patience:
                     self._tell(f"could not take the planned way home: {e}")
+                    if not self.site.clear(self.site.frame.xy(self.driver.telemetry().position), (0.0, 0.0)):
+                        raise DriverError("its own way home crosses a no-go zone") from e  # so come down here
                     break
                 await asyncio.sleep(0.5)
         if self.config.ground:
@@ -537,14 +539,20 @@ class Robot:
         return f"Robot({json.dumps(self.config.name)}, job={self.config.job.name})"
 
 
-def _new_log(name: str) -> Path:
-    """A file in runs/ that doesn't exist yet. The name comes from a mission file, so it can't pick the folder."""
+def _open_log(path: Path | None, name: str, key: bytes | None) -> Recorder:
+    """Open the given file, or a new one in runs/. A mission file's name can't choose the folder."""
     plain = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-")[:60] or "robot"
-    stem = f"{plain}-{time.strftime('%Y%m%d-%H%M%S')}"
-    path, number = Path("runs", f"{stem}.jsonl"), 2
-    while path.exists():
-        path, number = Path("runs", f"{stem}-{number}.jsonl"), number + 1
-    return path
+    stem, number = f"{plain}-{time.strftime('%Y%m%d-%H%M%S')}", 1
+    while True:
+        target = path or Path("runs", f"{stem}{f'-{number}' if number > 1 else ''}.jsonl")
+        try:
+            return Recorder(target, key)
+        except FileExistsError as e:
+            if path or not target.exists():
+                raise ConfigError(f"cannot write the log {target}: something with that name is already there") from e
+            number += 1
+        except OSError as e:
+            raise ConfigError(f"cannot write the log {target}: {e.strerror}") from e
 
 
 async def _pretend(_: Position) -> None:
