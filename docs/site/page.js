@@ -1,4 +1,4 @@
-import { hero, drone, mobile, cleaner, stacker, motion } from './robots.js';
+import { motion } from './motion.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 
@@ -83,7 +83,7 @@ const path = $('run-path'), bot = $('run-bot'), length = path.getTotalLength();
 path.style.strokeDasharray = length;
 let along = length, seen = false, before = 0;
 const drive = (now) => {
-  if (!seen || motion.halted()) { before = 0; return; }
+  if (!seen || motion.paused) { before = 0; return; }
   along += before ? Math.max(0, Math.min(0.05, (now - before) / 1000)) * length / 26 : 0;
   before = now;
   if (along > length * 1.06) along = 0;
@@ -96,13 +96,14 @@ const put = () => {
   bot.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${Math.atan2(p.y - q.y, p.x - q.x) * 57.3})`);
 };
 put();
-const startDrive = () => { if (seen && !motion.halted() && !before) { before = performance.now(); requestAnimationFrame(drive); } };
-new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was) { if (!motion.halted()) along = 0; startDrive(); } }).observe(path.ownerSVGElement);
-motion.addEventListener('change', startDrive);
+const startDrive = () => { if (seen && !motion.paused && !before) { before = performance.now(); requestAnimationFrame(drive); } };
+const last = (entries) => entries[entries.length - 1].isIntersecting;
+new IntersectionObserver((entries) => { const was = seen; seen = last(entries); if (seen && !was) { if (!motion.paused) along = 0; startDrive(); } }).observe(path.ownerSVGElement);
+motion.onchange(startDrive);
 
 // ---- The last wordmark builds itself ----
 const end = $('end');
-new IntersectionObserver(([e]) => end.classList.toggle('away', !e.isIntersecting && !motion.halted()), { threshold: 0.25 }).observe(end);
+new IntersectionObserver((entries) => end.classList.toggle('away', !last(entries) && !motion.paused), { threshold: 0.25 }).observe(end);
 
 // ---- Pause ----
 $('pause').onclick = () => {
@@ -111,13 +112,14 @@ $('pause').onclick = () => {
   $('pause').textContent = motion.paused ? 'Play motion' : 'Pause motion';
 };
 
-// ---- Robots. If 3D isn't available the still pictures stay. ----
-const run = (make, ...args) => make(...args).catch((e) => console.warn('3D is off:', e.message));
-run(hero, $('hero'), $('loose'));
-const makers = { drone, mobile, cleaner, stacker };
-const near = new IntersectionObserver((entries) => entries.forEach((e) => {
-  if (!e.isIntersecting) return;
-  near.unobserve(e.target);
-  run(makers[e.target.dataset.robot], e.target);
-}), { rootMargin: '600px' });
-document.querySelectorAll('[data-robot]').forEach((c) => near.observe(c));
+// ---- Robots. Loaded separately, so if 3D fails the still pictures stay and the rest of the page works ----
+import('./robots.js?v=5').then((robots) => {
+  const run = (name, ...args) => robots[name](...args).catch((e) => console.warn(`${name} stays still:`, e.message));
+  run('hero', $('hero'), $('loose'));
+  const near = new IntersectionObserver((entries) => entries.forEach((e) => {
+    if (!e.isIntersecting) return;
+    near.unobserve(e.target);
+    run(e.target.dataset.robot, e.target);
+  }), { rootMargin: '600px' });
+  document.querySelectorAll('[data-robot]').forEach((c) => near.observe(c));
+}).catch((e) => console.warn('The robots stay still:', e.message));

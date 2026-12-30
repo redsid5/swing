@@ -1,17 +1,10 @@
 // The moving 3D robots. Each one draws on its own canvas, and only while it is on screen.
-import * as T from './three.js';
+import * as T from './three.js?v=5';
+import { motion } from './motion.js?v=5';
 
 const loader = new T.GLTFLoader();
 const files = {};
-const load = (name) => (files[name] ??= loader.loadAsync(new URL(`./${name}.glb`, import.meta.url).href).then((g) => g.scene));
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-/** Shared by everything that moves: the pause button and the system's reduced-motion setting. */
-export const motion = Object.assign(new EventTarget(), {
-  paused: false,
-  halted() { return this.paused || still.matches; },
-  pause(on) { this.paused = on; this.dispatchEvent(new Event('change')); },
-});
-still.addEventListener('change', () => motion.dispatchEvent(new Event('change')));
+const load = (name) => (files[name] ??= loader.loadAsync(new URL(`./${name}.glb?v=1`, import.meta.url).href).then((g) => g.scene));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (t) => t * t * (3 - 2 * t);
 const turn = (from, to, k) => from + (((to - from + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) * k;
@@ -24,9 +17,7 @@ export class Stage {
     this.renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.slow = 0;
-    const room = new T.PMREMGenerator(this.renderer);
-    this.scene.environment = room.fromScene(new T.RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.75;
+    this.light();
     const sun = new T.DirectionalLight(0xffffff, 2);
     sun.position.set(-3, 7, 5);
     this.scene.add(sun);
@@ -44,9 +35,22 @@ export class Stage {
     }
     this.visible = false;
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
-    new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; this.wake(); }, { rootMargin: '80px' }).observe(canvas);
-    motion.addEventListener('change', () => this.wake());
+    new IntersectionObserver((seen) => { this.visible = seen[seen.length - 1].isIntersecting; this.wake(); }, { rootMargin: '80px' }).observe(canvas);
+    motion.onchange(() => this.wake());
+    // Phones take the graphics chip away when memory is short. Show the still picture, then start again.
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.ready(false); });
+    canvas.addEventListener('webglcontextrestored', () => { this.light(); this.lost = false; this.resize(); this.ready(true); this.wake(); });
   }
+
+  light() {
+    const room = new T.PMREMGenerator(this.renderer);
+    this.scene.environment = room.fromScene(new T.RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.75;
+    room.dispose();
+  }
+
+  /** The still picture stays up until there is something moving to replace it. */
+  ready(on) { this.canvas.parentElement.parentElement.classList.toggle('live', on); }
 
   resize() {
     const { clientWidth: w, clientHeight: h } = this.canvas.parentElement;
@@ -62,21 +66,22 @@ export class Stage {
   start(update) {
     this.update = update;
     this.resize();
-    this.canvas.dataset.ready = '';
+    this.ready(true);
     this.wake();
   }
 
   draw(dt) {
-    if (!this.update) return;
+    if (!this.update || this.lost) return;
     this.update(dt);
     this.renderer.render(this.scene, this.camera);
     this.renderer.getContext().flush(); // without this, Chrome on Intel graphics stalls for half a second at a time
   }
 
   /** On a computer that can't keep up, trade a little sharpness for smooth motion. */
+  // Phones saving battery run at 30 a second on purpose, so that doesn't count as slow.
   pace(ms) {
     if (ms > 200) return; // coming back from another tab, not a slow frame
-    this.slow = clamp(this.slow + (ms > 22 ? 1 : -1), 0, 40);
+    this.slow = clamp(this.slow + (ms > 40 ? 1 : -1), 0, 40);
     const ratio = this.renderer.getPixelRatio();
     if (this.slow < 40 || ratio <= 0.8) return;
     this.slow = 0;
@@ -85,12 +90,12 @@ export class Stage {
   }
 
   wake() {
-    if (this.running || !this.visible || !this.update) return;
-    if (motion.halted()) return this.draw(0);
+    if (this.running || !this.visible || !this.update || this.lost) return;
+    if (motion.paused) return this.draw(0);
     this.running = true;
     let last = performance.now();
     const tick = (now) => {
-      if (!this.visible || motion.halted()) { this.running = false; return; }
+      if (!this.visible || this.lost || motion.paused) { this.running = false; return; }
       this.draw(clamp((now - last) / 1000, 0, 0.05)); // the first frame can be stamped before `last`
       this.pace(now - last);
       last = now;
@@ -112,10 +117,10 @@ async function part(stage, name) {
   return model;
 }
 
+const UPPER = 1.5, FORE = 1.38, HAND = 0.72, SHOULDER = 1.1;
+
 /** Six joints, two links. `reach` turns a point in space into joint angles. */
 class Arm {
-  static UPPER = 1.5; static FORE = 1.38; static HAND = 0.72; static SHOULDER = 1.1;
-
   constructor(model) {
     this.model = model;
     const get = (n) => model.getObjectByName(n);
@@ -127,7 +132,7 @@ class Arm {
 
   /** x, y: where the fingertips go, in the arm's own plane. angle: where the hand points. */
   reach(x, y, angle, elbow) {
-    const { UPPER: A, FORE: B, HAND, SHOULDER } = Arm;
+    const A = UPPER, B = FORE;
     const wx = x - HAND * Math.cos(angle), wy = y - SHOULDER - HAND * Math.sin(angle);
     const d = clamp(Math.hypot(wx, wy), Math.abs(A - B) + 0.05, A + B - 0.01);
     const to = Math.atan2(wy, wx);
@@ -220,7 +225,6 @@ export async function hero(canvas, letters) {
 
   stage.start((dt) => {
     clock += dt;
-    if (still.matches) { held = null; Object.assign(tip, { x: 236, y: -34, a: -1.8 }); }
     const s = steps[step];
     if (s.x !== undefined) {
       let { x, y, a } = s;
