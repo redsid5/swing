@@ -70,6 +70,7 @@ export class Stage {
     if (!this.update) return;
     this.update(dt);
     this.renderer.render(this.scene, this.camera);
+    this.renderer.getContext().flush(); // without this, Chrome on Intel graphics stalls for half a second at a time
   }
 
   /** On a computer that can't keep up, trade a little sharpness for smooth motion. */
