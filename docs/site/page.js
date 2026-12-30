@@ -1,4 +1,4 @@
-import { motion } from './motion.js?v=5';
+import { motion } from './motion.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 
@@ -113,7 +113,7 @@ $('pause').onclick = () => {
 };
 
 // ---- Robots. Loaded separately, so if 3D fails the still pictures stay and the rest of the page works ----
-import('./robots.js?v=5').then((robots) => {
+import('./robots.js?v=6').then((robots) => {
   const run = (name, ...args) => robots[name](...args).catch((e) => console.warn(`${name} stays still:`, e.message));
   run('hero', $('hero'), $('loose'));
   const near = new IntersectionObserver((entries) => entries.forEach((e) => {

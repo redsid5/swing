@@ -1,7 +1,7 @@
 @font-face{font-family:Archivo;src:url(archivo.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
 html{scroll-behavior:smooth}
  a{color:inherit} a:hover{color:inherit}
-body{margin:0;font-family:Archivo,"Arial Black",Arial,sans-serif;color:#0E0E0E;background:#F4F0E4;overflow:hidden;font-size:17px;line-height:1.45;-webkit-font-smoothing:antialiased}
+body{margin:0;font-family:Archivo,"Arial Black",Arial,sans-serif;color:#0E0E0E;background:#F4F0E4;font-size:17px;line-height:1.45;-webkit-font-smoothing:antialiased}
 *{box-sizing:border-box}
 p,h1,h2,h3{margin:0}
 .d{font-weight:900;font-stretch:125%;line-height:.88;letter-spacing:-.035em;text-transform:uppercase}
