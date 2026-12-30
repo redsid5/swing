@@ -86,7 +86,7 @@ See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit.
 | | Status | How it was checked |
 |---|---|---|
 | Core: planning, guard, routes, anchors, tasks, logs | Implemented | Unit tests, plus 160 randomized runs with random faults that check the robot's true position |
-| Drones on ArduPilot | Implemented, **simulator only** | Flown on ArduPilot Copter 4.6.3 in its own simulator, including GPS loss and pilot takeover |
+| Drones on ArduPilot | Implemented, **simulator only** | Flown on ArduPilot Copter 4.6.3 in its own simulator, including GPS loss and pilot takeover. The driver is also tested automatically against a stand-in |
 | Rovers on ArduPilot | Implemented, **simulator only** | Driven on ArduPilot Rover from the same source, same faults |
 | Indoor cleaning robot | **Simulated** | Built-in simulator. Needs a driver for your base |
 | Industrial robot and task ordering | **Simulated** indoors | Built-in simulator indoors, ArduPilot Rover outdoors |
@@ -100,7 +100,13 @@ See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit.
 
 ## Moving to real hardware
 
-On a vehicle running ArduPilot, change one line:
+On a vehicle running ArduPilot, add the driver:
+
+```
+pip install "swing-drone[mavlink] @ git+https://github.com/redsid5/swing"
+```
+
+and change one line:
 
 ```toml
 driver = "mavlink:/dev/ttyACM0"
@@ -125,6 +131,6 @@ swing learn swing.toml runs/*.jsonl
 
 ## Contributing
 
-Drivers and job types are the best place to start. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Drivers and job types are the best place to start. See [CONTRIBUTING.md](CONTRIBUTING.md), and [CHANGELOG.md](CHANGELOG.md) for what has changed.
 
 Created by Siddartha Reddy Munugala. Apache 2.0: use it in your product, and keep the [NOTICE](NOTICE).

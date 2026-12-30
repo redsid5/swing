@@ -1,0 +1,31 @@
+name: Something went wrong
+description: A crash, a wrong answer, or a robot that did something you didn't expect
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: If this could let someone take over a robot, please use **Security > Report a vulnerability** instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we see it too?
+      description: Your swing.toml with the real location changed, and the command you ran.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it run?
+      options: [Built-in simulator, ArduPilot simulator, Real vehicle]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Output of `swing --version` and `python --version`

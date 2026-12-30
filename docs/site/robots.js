@@ -1,6 +1,6 @@
 // The moving 3D robots. Each one draws on its own canvas, and only while it is on screen.
-import * as T from './three.js?v=6';
-import { motion } from './motion.js?v=6';
+import * as T from './three.js?v=7';
+import { motion } from './motion.js?v=7';
 
 const loader = new T.GLTFLoader();
 const files = {};

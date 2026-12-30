@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, TypeVar
 
-from .errors import ConfigError
+from .errors import ConfigError, did_you_mean
 from .geo import Frame, Position
 from .jobs import Job, find
 from .site import Site
@@ -93,6 +93,8 @@ def load(path: str | Path) -> Config:
         if path.stat().st_size > 1_000_000:
             raise ConfigError(f"{path} is too large")
         data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as e:
+        raise ConfigError(f"there is no {path}. To start a project: swing new my-robot") from e
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise ConfigError(f"cannot read {path}: {e}") from e
     return parse(data)
@@ -139,6 +141,8 @@ def parse(data: dict[str, Any]) -> Config:
     )
     for key in ("name", "goal", "driver"):
         _typed(getattr(config, key), str, key)
+    if not 1 <= len(config.name) <= 100 or not config.name.isprintable():
+        raise ConfigError("name must be 1 to 100 ordinary characters")
     if len(config.goal) > 2000:
         raise ConfigError("goal is limited to 2000 characters")
     heights = (0, 0) if ground else (0.5, limits.ceiling)
@@ -171,7 +175,8 @@ def _section(kind: type[T], data: Any, name: str) -> T:
         raise ConfigError(f"{name} must be a table")
     known = {f.name for f in fields(kind)}  # type: ignore[arg-type]
     if unknown := sorted(set(data) - known):
-        raise ConfigError(f"unknown setting in {name}: {', '.join(unknown)}")
+        hint = did_you_mean(unknown[0], known)
+        raise ConfigError(f"unknown setting in {name}: {', '.join(unknown)}.{hint}")
     return kind(**data)
 
 

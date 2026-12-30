@@ -10,7 +10,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .errors import ConfigError
+from .errors import ConfigError, did_you_mean
 from .geo import Point, edge_distance, inside
 
 Pattern = Callable[[tuple[Point, ...], float], list[Point]]
@@ -140,5 +140,5 @@ def register(job: Job) -> None:
 
 def find(name: str) -> Job:
     if name not in JOBS:
-        raise ConfigError(f"unknown job {name!r}. Known jobs: {', '.join(sorted(JOBS))}")
+        raise ConfigError(f"unknown job {name!r}.{did_you_mean(name, JOBS)} Known jobs: {', '.join(sorted(JOBS))}")
     return JOBS[name]

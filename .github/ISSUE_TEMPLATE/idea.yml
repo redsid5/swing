@@ -1,0 +1,14 @@
+name: An idea, a driver or a new job
+description: Something Swing should do, or a robot it should work with
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What are you trying to build?
+    validations:
+      required: true
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing in Swing today?

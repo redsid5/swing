@@ -33,7 +33,7 @@ goal = ""
 # Where it flies: [latitude, longitude]. CHANGE THESE before using a real drone.
 home = [42.7794, -96.9292]
 fence = [[42.7784, -96.9310], [42.7784, -96.9270], [42.7815, -96.9270], [42.7815, -96.9310]]
-area = [[42.7797, -96.9300], [42.7797, -96.9280], [42.7806, -96.9280], [42.7806, -96.9300]]
+area = {area}
 keep_out = [
   [[42.7799, -96.9287], [42.7799, -96.9284], [42.7802, -96.9284], [42.7802, -96.9287]],
 ]
@@ -51,6 +51,9 @@ speed = 12      # metres per second
 wind = 10       # metres per second
 reserve = 0.25  # battery kept back for the trip home
 """
+
+WIDE = "[[42.7797, -96.9300], [42.7797, -96.9280], [42.7806, -96.9280], [42.7806, -96.9300]]"
+CLOSE_UP = "[[42.7797, -96.9293], [42.7797, -96.9288], [42.7801, -96.9288], [42.7801, -96.9293]]"  # one battery
 
 INDOOR = """\
 # What the robot is for. See `swing needs` for the choices.
@@ -222,7 +225,10 @@ def _new(args: argparse.Namespace) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     parts = dict.fromkeys(a for need in job.needs if need.essential for a in need.anchors)
     hardware = ", ".join(f'"{a}"' for a in parts)
-    text = (INDOOR if job.body == "ground" else MISSION).format(name=folder.name, job=job.name, hardware=hardware)
+    area = CLOSE_UP if job.spacing < 10 else WIDE
+    text = (INDOOR if job.body == "ground" else MISSION).format(
+        name=folder.name, job=job.name, hardware=hardware, area=area
+    )
     (folder / "swing.toml").write_text(text + (TASKS if job.name == "transport" else ""), "utf-8")
     (folder / "main.py").write_text(MAIN.format(name=folder.name), "utf-8")
     (folder / ".gitignore").write_text("runs/\n*.key\n", "utf-8")

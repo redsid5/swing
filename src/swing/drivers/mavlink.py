@@ -19,7 +19,7 @@ os.environ.setdefault("MAVLINK20", "1")
 try:
     from pymavlink import mavutil
 except ImportError as e:
-    raise ConfigError("the MAVLink driver needs: pip install 'swing-drone[mavlink]'") from e
+    raise ConfigError("the MAVLink driver needs: pip install pymavlink pyserial") from e
 
 mav = mavutil.mavlink
 

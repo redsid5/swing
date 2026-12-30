@@ -18,7 +18,7 @@ def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_every_new_project_flies_as_it_is(job: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["new", "bird", "--job", job]) == 0
     assert main(["check", "bird/swing.toml"]) == 0
-    assert main(["run", "bird/swing.toml"]) in (0, 2)  # 2 means a big job needs another battery
+    assert main(["run", "bird/swing.toml"]) == 0
     logs = [str(p) for p in Path("runs").glob("*.jsonl")]
     assert main(["log", *logs, "--gpx", "a.gpx", "--geojson", "a.json", "--replay", "a.html"]) == 0
     assert "complete" in capsys.readouterr().out

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import math
 import random
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..errors import DriverError
@@ -46,12 +48,15 @@ class SimDrone:
         self._moving = 0.0
         self._armed = False
         self._returning = False
+        self._clock: Callable[[], float] = lambda: self._last
+        self._lock = threading.Lock()  # your own code may ask from another thread
         self._last = 0.0
         self._seen: tuple[float, Telemetry] | None = None
         self._random = random.Random(self.seed)
 
     async def connect(self) -> None:
-        self._last = asyncio.get_running_loop().time()
+        self._clock = asyncio.get_running_loop().time
+        self._last = self._clock()
 
     async def close(self) -> None:
         pass
@@ -114,10 +119,11 @@ class SimDrone:
         self._returning = False
 
     def _step(self) -> None:
-        now = asyncio.get_running_loop().time()
-        while self._last < now - 1e-9:
-            self._tick(min(0.1, now - self._last))
-            self._last = min(now, self._last + 0.1)
+        with self._lock:
+            now = self._clock()
+            while self._last < now - 1e-9:
+                self._tick(min(0.1, now - self._last))
+                self._last = min(now, self._last + 0.1)
 
     def _tick(self, dt: float) -> None:
         if not self._armed:

@@ -38,6 +38,8 @@
 
 **Plans are data, never code.** An AI answer can only become a list of numbers that has passed the same checks as everything else.
 
+**Your code can't hold up the guard.** Equipment and background functions run in their own threads. Only an `async` function shares the guard's loop.
+
 **A person always wins.** If the vehicle's mode is changed by anyone but Swing, Swing stops sending commands.
 
 **The simulator is honest about its size.** It moves in straight lines and has no aerodynamics or wheel slip. It tests decisions, not control. Use ArduPilot's simulator for vehicle behaviour.
@@ -64,6 +66,6 @@ register(Job(
 - Routes are straight lines between waypoints. There is no local planner and no moving-obstacle prediction.
 - `robot.avoid` changes the route. It is not an emergency stop.
 - ArduPilot copters only report wind when it is set up to estimate it. If the reported wind is exactly zero, Swing notes that in the log and the wind limit does nothing.
-- If contact with a vehicle is lost, its own return flies straight home and doesn't know about zones added during the run. Set the vehicle's fence and failsafes too.
+- If contact with a vehicle is lost, or it refuses commands for 30 seconds, its own return takes over. That flies straight home and doesn't know about your no-go zones. Set the vehicle's fence and failsafes too.
 - A fleet drone that has to land at once comes straight down through the heights below it.
 - One process drives one fleet. Losing that process means relying on each vehicle's own failsafes.

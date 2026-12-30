@@ -3,7 +3,7 @@
 ```
 git clone https://github.com/redsid5/swing && cd swing
 pip install -e ".[dev]"
-ruff check src tests && ruff format --check src tests && mypy && pytest
+ruff check src tests examples && ruff format --check src tests examples && mypy && pytest
 ```
 
 The tests take under a minute, because simulated time doesn't wait.

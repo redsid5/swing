@@ -5,12 +5,15 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import re
+import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterable
+from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from .config import LOCAL, Config
 from .drivers import Driver, Telemetry, open_driver
@@ -24,6 +27,9 @@ from .rig import Rig, Use
 
 TICK_S = 0.2
 MAX_ZONES = 50
+PATIENCE_S = 30.0  # how long a vehicle may refuse commands before it is told to find its own way home
+
+T = TypeVar("T")
 
 
 class Pool:
@@ -103,10 +109,12 @@ class Robot:
         self._planner = planner or PatternPlanner()
         self._gate = gate
         self._pool = pool
-        self._log_path = Path(log or f"runs/{config.name}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl")
+        self._log_path = Path(log) if log else _new_log(config.name)
         self._log_key = log_key
         self._log: Recorder | None = None
         self._extras: list[tuple[float, Callable[[Telemetry], Any]]] = []
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread = 0
         self._epoch = 0.0
         self._alarm = Alarm(Action.FLY, "")
         self._alarmed = asyncio.Event()
@@ -123,13 +131,20 @@ class Robot:
         self.rig.attach(name, use)
 
     def every(self, seconds: float, task: Callable[[Telemetry], Any]) -> None:
-        """Run your own task alongside the flight. If it fails, the flight carries on."""
+        """Run your own task alongside the flight. If it fails, the flight carries on.
+
+        A plain function gets its own thread, so a slow one can't hold up the safety watch.
+        An async one shares the watch's event loop, so it must never block.
+        """
         self._extras.append((seconds, task))
 
     # ---- Talking to it in flight
 
     def receive(self, message: bytes) -> dict[str, Any]:
-        """Handle one signed message from any radio or network. Never raises on bad input."""
+        """Handle one signed message from any radio, network or thread. Never raises on bad input."""
+        return self._on_loop(lambda: self._receive(message))
+
+    def _receive(self, message: bytes) -> dict[str, Any]:
         if self._gate is None:
             return {"ok": False, "error": "remote control is off"}
         try:
@@ -170,13 +185,32 @@ class Robot:
 
         Call this from your own detection code. Returns False if it was known already. This
         is route planning, not a collision stop: keep a bumper or scanner wired to the motors.
+        Safe to call from any thread.
         """
+        return self._on_loop(lambda: self._meet(centre, radius))
+
+    def _meet(self, centre: Position, radius: float) -> bool:
         spot = self.site.frame.xy(centre)
         if not 0 < radius <= 1000 or any(inside(spot, z) for z in self.site.zones):
             return False
         self._add_zone([self.site.frame.position(c, 0) for c in circle(spot, radius)])
         self._tell(f"obstacle, staying {radius:g} m away from it")
         return True
+
+    def _on_loop(self, call: Callable[[], T]) -> T:
+        """Do something on the robot's own thread, so nothing changes halfway through a decision."""
+        if self._loop is None or threading.get_ident() == self._thread:
+            return call()
+        answer: Future[T] = Future()
+
+        def run() -> None:
+            try:
+                answer.set_result(call())
+            except BaseException as e:
+                answer.set_exception(e)
+
+        self._loop.call_soon_threadsafe(run)
+        return answer.result(timeout=10)
 
     def _avoid(self, corners: Any) -> None:
         try:
@@ -206,6 +240,7 @@ class Robot:
         """Plan, check, fly, come home. Raises `PreflightError` if it should not take off."""
         await self.driver.connect()
         try:
+            self._loop, self._thread = asyncio.get_running_loop(), threading.get_ident()
             plan = Plan((), "shared") if self._pool else await self._planner.plan(self.config, self.site)
             pool = self._pool or Pool(plan.waypoints)
             if problems := self.preflight(pool):
@@ -213,7 +248,7 @@ class Robot:
             with Recorder(self._log_path, self._log_key) as self._log:
                 return await self._fly(plan, pool)
         finally:
-            self._log = None
+            self._log = self._loop = None
             await self.driver.close()
 
     def preflight(self, pool: Pool) -> list[str]:
@@ -222,7 +257,9 @@ class Robot:
         for need in self.rig.missing():
             out.append(f"no {need.ability}, needed {need.why}. Attach one of: {', '.join(need.anchors)}")
         if not pool.left:
-            out.append("there is nowhere to go inside the allowed area")
+            out.append(
+                "there is nowhere to go: the area is outside the fence, or too close to its edge or a keep_out zone"
+            )
         if t.age > STALE_S:
             out.append("no fresh data from the vehicle")
         if t.armed or not t.landed:
@@ -310,7 +347,9 @@ class Robot:
     async def _repeat(self, seconds: float, task: Callable[[Telemetry], Any]) -> None:
         while True:
             try:
-                result = task(self.driver.telemetry())
+                news = self.driver.telemetry()
+                shares = inspect.iscoroutinefunction(task)
+                result = task(news) if shares else await asyncio.to_thread(task, news)
                 if inspect.isawaitable(result):
                     await result
             except Exception as e:
@@ -400,18 +439,30 @@ class Robot:
         return down if await self._down(self.driver.land) else "lost"
 
     async def _home(self) -> None:
-        t = self.driver.telemetry()
-        if t.age < STALE_S and t.gps_ok and not self.site.breached(t.position):
+        patience = self._now() + PATIENCE_S
+        self._going.set()
+        while True:
+            t = self.driver.telemetry()
+            if t.age >= STALE_S or not t.gps_ok or t.taken_over or self.site.breached(t.position):
+                break
             try:
-                self._going.set()
                 if ground_distance(t.position, self.site.home) > self.config.precision and not await self._go(
                     self.site.home.at(0 if self.config.ground else max(t.position.alt, 1))
                 ):
                     raise Refused("no clear way home")
                 if await self._down(self.driver.land):
                     return
-            except (DriverError, Refused) as e:
-                self._tell(f"could not fly the planned way home: {e}")
+                break
+            except Refused as e:
+                self._tell(f"could not take the planned way home: {e}")
+                break
+            except DriverError as e:
+                # The vehicle's own way home is a straight line that knows nothing about
+                # keep_out zones, so a vehicle that is slow to answer gets more chances first.
+                if self._now() > patience:
+                    self._tell(f"could not take the planned way home: {e}")
+                    break
+                await asyncio.sleep(0.5)
         if self.config.ground:
             raise DriverError("no clear way home")  # driving blind could hit something, so stop instead
         if not await self._down(self.driver.return_home):
@@ -484,6 +535,16 @@ class Robot:
 
     def __repr__(self) -> str:
         return f"Robot({json.dumps(self.config.name)}, job={self.config.job.name})"
+
+
+def _new_log(name: str) -> Path:
+    """A file in runs/ that doesn't exist yet. The name comes from a mission file, so it can't pick the folder."""
+    plain = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-")[:60] or "robot"
+    stem = f"{plain}-{time.strftime('%Y%m%d-%H%M%S')}"
+    path, number = Path("runs", f"{stem}.jsonl"), 2
+    while path.exists():
+        path, number = Path("runs", f"{stem}-{number}.jsonl"), number + 1
+    return path
 
 
 async def _pretend(_: Position) -> None:

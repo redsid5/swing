@@ -41,7 +41,7 @@ def test_true_position_stays_legal(seed: int, bench: Bench) -> None:
     fence, keep_out = drone.site.fence, list(drone.site.zones)
     worst = [math.inf]
 
-    def check(_: object) -> None:
+    async def check(_: object) -> None:
         p = sim._xy
         assert sim._alt <= 60.5
         ok = inside(p, fence) and not any(inside(p, z) for z in keep_out)
