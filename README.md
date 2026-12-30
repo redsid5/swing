@@ -1,6 +1,8 @@
-![SWING. Build once. Adapt everywhere.](docs/swing.png)
+[![SWING. Build once. Adapt everywhere.](docs/site/card.jpg)](https://redsid5.github.io/swing/)
 
 # Swing
+
+**[See it move](https://redsid5.github.io/swing/)**
 
 Say what your robot is for, and get the mission software for it.
 
